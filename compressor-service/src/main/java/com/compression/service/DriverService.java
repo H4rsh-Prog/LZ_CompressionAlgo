@@ -12,13 +12,15 @@ import com.compression.model.ByteArrayWrapper;
 import com.compression.model.CompressionMetadata;
 
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 
 @Service
+@RequiredArgsConstructor 
 public class DriverService {
-	private FileHandlingService fileHandler = new FileHandlingService();
-	private DictionaryService dictionaryHandler = new DictionaryService();
-	private CompressionService compressionHandler = new CompressionService();
+	private final FileHandlingService fileHandler;
+	private final DictionaryService dictionaryHandler;
+	private final CompressionService compressionHandler;
 	@Getter @Setter private ArrayList<CompressionMetadata> compressionHistory = new ArrayList<>();
 	private boolean storePrimitives = true;
 	

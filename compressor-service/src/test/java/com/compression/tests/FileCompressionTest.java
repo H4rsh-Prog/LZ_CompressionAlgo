@@ -27,10 +27,10 @@ public class FileCompressionTest {
 	public void setUp() {
 		this.inputFile = new File("C:\\Users\\User\\Documents\\workspace-spring-tools-for-eclipse-4.31.0.RELEASE\\Huffman_Compression\\compressor-service\\target\\testObjects\\input");
 		this.outputFile = new File("C:\\Users\\User\\Documents\\workspace-spring-tools-for-eclipse-4.31.0.RELEASE\\Huffman_Compression\\compressor-service\\target\\testObjects\\output");
-		this.driver = new DriverService();
 		this.file = new FileHandlingService();
 		this.compress = new CompressionService();
 		this.dictionary = new DictionaryService();
+		this.driver = new DriverService(file, dictionary, compress);
 	}
 	@AfterEach
 	public void tearDown() {
