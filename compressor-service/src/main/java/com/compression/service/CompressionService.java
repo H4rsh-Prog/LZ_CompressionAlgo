@@ -9,6 +9,7 @@ import java.util.function.Predicate;
 
 import org.springframework.stereotype.Service;
 
+import com.compression.exception.ByteLengthOverflowException;
 import com.compression.model.ByteArrayWrapper;
 
 import lombok.Getter;
@@ -103,7 +104,7 @@ public class CompressionService {
 	private ByteBuffer createCompressedbytes(ByteArrayWrapper parsedBytes) {
 		byte[] byteCode = parsedBytes.getData();
 		int byteSize = byteCode.length;
-		if(byteSize>254) throw new RuntimeException("Byte Length Overflow");
+		if(byteSize>254) throw new ByteLengthOverflowException("Byte Length Overflow");
 		ByteBuffer buffer = ByteBuffer.allocate(byteSize+1);
 		buffer.put(0, intToByteArr(byteSize).getData()[0]);
 		buffer.put(1, byteCode);

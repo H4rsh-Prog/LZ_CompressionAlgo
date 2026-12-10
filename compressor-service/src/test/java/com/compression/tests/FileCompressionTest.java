@@ -3,12 +3,19 @@ package com.compression.tests;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+
+import com.compression.exception.ByteLengthOverflowException;
+import com.compression.model.ByteArrayWrapper;
 import com.compression.service.CompressionService;
 import com.compression.service.DictionaryService;
 import com.compression.service.DriverService;
@@ -37,6 +44,22 @@ public class FileCompressionTest {
 		this.inputFile = null;
 		this.outputFile = null;
 	}
+	@Test
+	public void testCreateCompressedBytesThrowsDedicatedOverflowException() throws Exception {
+		Method method = CompressionService.class.getDeclaredMethod("createCompressedbytes", ByteArrayWrapper.class);
+		method.setAccessible(true);
+
+		try {
+			method.invoke(compress, new ByteArrayWrapper(new byte[255]));
+		} catch (InvocationTargetException exception) {
+			assertInstanceOf(ByteLengthOverflowException.class, exception.getCause());
+			assertEquals("Byte Length Overflow", exception.getCause().getMessage());
+			return;
+		}
+
+		throw new AssertionError("Expected ByteLengthOverflowException");
+	}
+
 	@Test
 	public void testCompressionSinglePhase() throws IOException, ClassNotFoundException {
 		this.driver.setVerbosity(true, true, true);
