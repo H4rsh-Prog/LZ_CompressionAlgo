@@ -64,7 +64,7 @@ public class DriverService {
 		}
 		return byteCode;
 	}
-	private byte[] serializeDictionary(ArrayList<ByteArrayWrapper> list) {
+	private byte[] serializeDictionary(ArrayList<ByteArrayWrapper> list) throws IOException {
 		ByteArrayOutputStream baos = new ByteArrayOutputStream();
 		for(ByteArrayWrapper wrapper : list) {
 			byte[] data = wrapper.getData();
@@ -73,7 +73,7 @@ public class DriverService {
 		}
 		return baos.toByteArray();
 	}
-	private byte[] serializeIndices(ArrayList<Integer> list) {
+	private byte[] serializeIndices(ArrayList<Integer> list) throws IOException {
 		ByteArrayOutputStream outputStream = new ByteArrayOutputStream(list.size()*5);
 		int delta = 0;
 		for(Integer n : list) {
