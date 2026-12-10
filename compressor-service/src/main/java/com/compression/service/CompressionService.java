@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Predicate;
 
 import org.springframework.stereotype.Service;
@@ -30,6 +31,8 @@ public class CompressionService {
 	@Getter private HashMap<ByteArrayWrapper, Integer> cache_byteArrToInt = new HashMap<>();
 
 	public ArrayList<ByteArrayWrapper> removeUnusedBytes(byte[] prmv_byteArr, ArrayList<ByteArrayWrapper> sortedBytes) {
+		Objects.requireNonNull(prmv_byteArr, "prmv_byteArr must not be null");
+		Objects.requireNonNull(sortedBytes, "sortedBytes must not be null");
 		ByteBuffer byteArr = ByteBuffer.wrap(prmv_byteArr);
 		while(byteArr.remaining()>0) {
 			int indx = byteArr.position();
@@ -56,6 +59,8 @@ public class CompressionService {
 		return sortedBytes;
 	}
 	public byte[] startCompression(byte[] prmv_byteArr, ArrayList<ByteArrayWrapper> sortedBytes) {
+		Objects.requireNonNull(prmv_byteArr, "prmv_byteArr must not be null");
+		Objects.requireNonNull(sortedBytes, "sortedBytes must not be null");
 //		sortedBytes = this.removeUnusedBytes(prmv_byteArr, sortedBytes);
 		this.sortedBytes.clear();
 		this.indiceList.clear();
