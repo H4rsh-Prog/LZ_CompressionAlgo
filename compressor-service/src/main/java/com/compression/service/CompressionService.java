@@ -9,6 +9,8 @@ import java.util.function.Predicate;
 
 import org.springframework.stereotype.Service;
 
+import com.compression.exception.ByteLengthOverflowException;
+import com.compression.exception.MalformedEscapeSequenceException;
 import com.compression.model.ByteArrayWrapper;
 
 import lombok.Getter;
@@ -103,7 +105,7 @@ public class CompressionService {
 	private ByteBuffer createCompressedbytes(ByteArrayWrapper parsedBytes) {
 		byte[] byteCode = parsedBytes.getData();
 		int byteSize = byteCode.length;
-		if(byteSize>254) throw new RuntimeException("Byte Length Overflow");
+		if(byteSize>254) throw new ByteLengthOverflowException("Byte Length Overflow");
 		ByteBuffer buffer = ByteBuffer.allocate(byteSize+1);
 		buffer.put(0, intToByteArr(byteSize).getData()[0]);
 		buffer.put(1, byteCode);
@@ -172,15 +174,13 @@ public class CompressionService {
 		for(int i =0;i<rawByteArr.length;i++) {
 			if(rawByteArr[i] == ESCAPE) {
 				i++;
-				try {
-					tempBuffer.put((rawByteArr[i]==(byte)0x01)?MARKER:ESCAPE);
-				} catch(Exception e) {
-					byte[] temp = new byte[10];
-					tempBuffer.get(i-5, temp, 0, 4);
-					System.err.println("exception at indx "+i+" surrounding bytes = "+(new ByteArrayWrapper(temp)));
-					System.err.println("original bytes = "+new ByteArrayWrapper(rawByteArr));
-					e.printStackTrace();
+				if(i >= rawByteArr.length) {
+					throw new MalformedEscapeSequenceException("Escape marker at index " + (i - 1) + " is missing its escape code");
 				}
+				if(rawByteArr[i] != (byte)0x00 && rawByteArr[i] != (byte)0x01) {
+					throw new MalformedEscapeSequenceException("Invalid escape code at index " + i);
+				}
+				tempBuffer.put((rawByteArr[i]==(byte)0x01)?MARKER:ESCAPE);
 			} else {
 				tempBuffer.put(rawByteArr[i]);
 			}

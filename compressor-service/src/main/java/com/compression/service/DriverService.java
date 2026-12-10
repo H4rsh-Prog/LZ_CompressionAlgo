@@ -8,6 +8,9 @@ import java.util.function.Function;
 
 import org.springframework.stereotype.Service;
 
+import com.compression.exception.InvalidCompressedFileException;
+import com.compression.exception.MalformedVarIntegerException;
+import com.compression.exception.MissingCompressionMetadataException;
 import com.compression.model.ByteArrayWrapper;
 import com.compression.model.CompressionMetadata;
 
@@ -38,26 +41,26 @@ public class DriverService {
 		this.compressionHistory.clear();
 		this.compressionHistory.add(new CompressionMetadata(this.compressionHandler.getSortedBytes(), this.compressionHandler.getIndiceList()));
 		System.out.println("SINGLE PHASE COMPRESSION FINISHED");
-		try {
-			new File(fileDirectory+"_dir").mkdir();
-			File compressedFile = new File(fileDirectory+"_dir\\"+fileName+".compressed");
-			File metadataFile = new File(fileDirectory+"_dir\\"+fileName+".compressed.metadata");
-			if(compressedFile.exists() || metadataFile.exists()) {
-				compressedFile.delete();
-				metadataFile.delete();
+		File directory = new File(fileDirectory+"_dir");
+		if(!directory.exists() && !directory.mkdir()) {
+			throw new IOException("Unable to create compression directory: " + directory);
+		}
+		File compressedFile = new File(fileDirectory+"_dir\\"+fileName+".compressed");
+		File metadataFile = new File(fileDirectory+"_dir\\"+fileName+".compressed.metadata");
+		if(compressedFile.exists() || metadataFile.exists()) {
+			if(compressedFile.exists() && !compressedFile.delete()) {
+				throw new IOException("Unable to replace compressed file: " + compressedFile);
 			}
-			compressedFile.createNewFile();
-			metadataFile.createNewFile();
-			this.fileHandler.writeFileByte(byteCode, new File(fileDirectory+"_dir\\"+fileName+".compressed"));
-			if(storePrimitives) {
-				this.fileHandler.writeFileByte(serializeDictionary(this.compressionHistory.get(0).getSortedBytes()), new File(fileDirectory+"_dir\\"+fileName+".compressed.dictionary.metadata"));
-				this.fileHandler.writeFileByte(serializeIndices(this.compressionHistory.get(0).getCompressedIndices()), new File(fileDirectory+"_dir\\"+fileName+".compressed.indices.metadata"));
-			} else {
-				this.fileHandler.writeObjectByte(this.compressionHistory, new File(fileDirectory+"_dir\\"+fileName+".compressed.metadata"));
+			if(metadataFile.exists() && !metadataFile.delete()) {
+				throw new IOException("Unable to replace metadata file: " + metadataFile);
 			}
-			
-		} catch (Exception e) {
-			e.printStackTrace();
+		}
+		this.fileHandler.writeFileByte(byteCode, compressedFile);
+		if(storePrimitives) {
+			this.fileHandler.writeFileByte(serializeDictionary(this.compressionHistory.get(0).getSortedBytes()), new File(fileDirectory+"_dir\\"+fileName+".compressed.dictionary.metadata"));
+			this.fileHandler.writeFileByte(serializeIndices(this.compressionHistory.get(0).getCompressedIndices()), new File(fileDirectory+"_dir\\"+fileName+".compressed.indices.metadata"));
+		} else {
+			this.fileHandler.writeObjectByte(this.compressionHistory, metadataFile);
 		}
 		return byteCode;
 	}
@@ -65,12 +68,8 @@ public class DriverService {
 		ByteArrayOutputStream baos = new ByteArrayOutputStream();
 		for(ByteArrayWrapper wrapper : list) {
 			byte[] data = wrapper.getData();
-			try {
-				baos.write(VarIntegerBytes.encode(data.length));
-				baos.write(data);
-			} catch (IOException e) {
-				e.printStackTrace();
-			}
+			baos.write(VarIntegerBytes.encode(data.length));
+			baos.write(data);
 		}
 		return baos.toByteArray();
 	}
@@ -79,11 +78,7 @@ public class DriverService {
 		int delta = 0;
 		for(Integer n : list) {
 			byte[] bytes = VarIntegerBytes.encode(n-delta);
-			try {
-				outputStream.write(bytes);
-			} catch (IOException e) {
-				e.printStackTrace();
-			}
+			outputStream.write(bytes);
 			delta = n;
 		}
 		return outputStream.toByteArray();
@@ -91,29 +86,34 @@ public class DriverService {
 	public byte[] decompressFileSinglePhase(File file) throws IOException, ClassNotFoundException {
 		String fileName = file.getName();
 		if(!fileName.endsWith(".compressed")) {
-			System.err.println("unrecognized file naming scheme file type mismatch may occur");
+			throw new InvalidCompressedFileException("File name must end with .compressed: " + fileName);
 		}
 		String fileDirectory = file.getAbsolutePath();
 		byte[] byteCode = this.fileHandler.readFileByte(file);
 		this.compressionHistory.clear();
 		if(storePrimitives) {
-			ArrayList<ByteArrayWrapper> byteList = deserializeDictionary(this.fileHandler.readFileByte(new File(fileDirectory+".dictionary.metadata")));
-			ArrayList<Integer> indiceList = deserializeIndices(this.fileHandler.readFileByte(new File(fileDirectory+".indices.metadata")));
+			File dictionaryFile = new File(fileDirectory+".dictionary.metadata");
+			File indicesFile = new File(fileDirectory+".indices.metadata");
+			if(!dictionaryFile.isFile() || !indicesFile.isFile()) {
+				throw new MissingCompressionMetadataException("Compressed dictionary or indices metadata is missing for: " + file);
+			}
+			ArrayList<ByteArrayWrapper> byteList = deserializeDictionary(this.fileHandler.readFileByte(dictionaryFile));
+			ArrayList<Integer> indiceList = deserializeIndices(this.fileHandler.readFileByte(indicesFile));
 			this.compressionHistory.add(new CompressionMetadata(byteList, indiceList));
 		} else {
-			this.compressionHistory = this.fileHandler.readObjectByte(new File(fileDirectory+".metadata"), ArrayList.class);
+			File metadataFile = new File(fileDirectory+".metadata");
+			if(!metadataFile.isFile()) {
+				throw new MissingCompressionMetadataException("Compression metadata is missing for: " + file);
+			}
+			this.compressionHistory = this.fileHandler.readObjectByte(metadataFile, ArrayList.class);
 		}
-		if(this.compressionHistory == null) {
-			System.err.println("dictionary not found");
+		if(this.compressionHistory == null || this.compressionHistory.isEmpty()) {
+			throw new MissingCompressionMetadataException("Compression metadata is empty for: " + file);
 		} else {
 			this.compressionHandler.setSortedBytes(this.compressionHistory.get(0).getSortedBytes());
 			this.compressionHandler.setIndiceList(this.compressionHistory.get(0).getCompressedIndices());
 			byteCode = this.compressionHandler.startDecompression(byteCode);
-			try {
-				this.fileHandler.writeFileByte(byteCode, new File((fileName.endsWith(".compressed")?fileDirectory.substring(0,fileDirectory.length()-11):fileDirectory.concat(".decompressed"))));
-			} catch (Exception e) {
-				e.printStackTrace();
-			}
+			this.fileHandler.writeFileByte(byteCode, new File(fileDirectory.substring(0,fileDirectory.length()-11)));
 		}
 		return byteCode;
 	}
@@ -126,6 +126,9 @@ public class DriverService {
 				byte[] buffer = new byte[(j-i)+1];
 				System.arraycopy(bytes, i, buffer, 0, (j-i)+1);
 				int length = VarIntegerBytes.decode(buffer);
+				if(length < 0 || j+1+length > size) {
+					throw new MalformedVarIntegerException("Dictionary metadata length is outside the available data");
+				}
 				buffer = new byte[length];
 				System.arraycopy(bytes, j+1, buffer, 0, length);
 				list.add(new ByteArrayWrapper(buffer));
@@ -144,7 +147,12 @@ public class DriverService {
 			if((bytes[j] & 0x80) == 0) {
 				byte[] buffer = new byte[(j-i)+1];
 				System.arraycopy(bytes, i, buffer, 0, (j-i)+1);
-				delta += VarIntegerBytes.decode(buffer);
+				int decodedDelta = VarIntegerBytes.decode(buffer);
+				try {
+					delta = Math.addExact(delta, decodedDelta);
+				} catch (ArithmeticException exception) {
+					throw new com.compression.exception.VarIntegerOverflowException("Compressed indices exceed the supported integer range", exception);
+				}
 				list.add(delta);
 				i = j+1;
 			}
@@ -180,34 +188,38 @@ public class DriverService {
 			}
 			
 		}).toList());
-		try {
-			new File(fileDirectory+"_dir").mkdir();
-			File compressedFile = new File(fileDirectory+"_dir\\"+fileName+".compressed");
-			File metadataFile = new File(fileDirectory+"_dir\\"+fileName+".compressed.metadata");
-			if(compressedFile.exists() || metadataFile.exists()) {
-				compressedFile.delete();
-				metadataFile.delete();
-			}
-			compressedFile.createNewFile();
-			metadataFile.createNewFile();
-			this.fileHandler.writeFileByte(currentBytes, new File(fileDirectory+"_dir\\"+fileName+".compressed"));
-			this.fileHandler.writeObjectByte(this.compressionHistory, new File(fileDirectory+"_dir\\"+fileName+".compressed.metadata"));
-			
-		} catch (Exception e) {
-			e.printStackTrace();
+		File directory = new File(fileDirectory+"_dir");
+		if(!directory.exists() && !directory.mkdir()) {
+			throw new IOException("Unable to create compression directory: " + directory);
 		}
+		File compressedFile = new File(fileDirectory+"_dir\\"+fileName+".compressed");
+		File metadataFile = new File(fileDirectory+"_dir\\"+fileName+".compressed.metadata");
+		if(compressedFile.exists() || metadataFile.exists()) {
+			if(compressedFile.exists() && !compressedFile.delete()) {
+				throw new IOException("Unable to replace compressed file: " + compressedFile);
+			}
+			if(metadataFile.exists() && !metadataFile.delete()) {
+				throw new IOException("Unable to replace metadata file: " + metadataFile);
+			}
+		}
+		this.fileHandler.writeFileByte(currentBytes, compressedFile);
+		this.fileHandler.writeObjectByte(this.compressionHistory, metadataFile);
 		return currentBytes;
 	}
 	public byte[] decompressFile(File file) throws IOException, ClassNotFoundException {
 		String fileName = file.getName();
 		if(!fileName.endsWith(".compressed")) {
-			System.err.println("unrecognized file naming scheme file type mismatch may occur");
+			throw new InvalidCompressedFileException("File name must end with .compressed: " + fileName);
 		}
 		String fileDirectory = file.getAbsolutePath();
 		byte[] byteCode = this.fileHandler.readFileByte(file);
-		this.compressionHistory = this.fileHandler.readObjectByte(new File(fileDirectory+".metadata"), ArrayList.class);
-		if(this.compressionHistory == null) {
-			System.err.println("metadata not found");
+		File metadataFile = new File(fileDirectory+".metadata");
+		if(!metadataFile.isFile()) {
+			throw new MissingCompressionMetadataException("Compression metadata is missing for: " + file);
+		}
+		this.compressionHistory = this.fileHandler.readObjectByte(metadataFile, ArrayList.class);
+		if(this.compressionHistory == null || this.compressionHistory.isEmpty()) {
+			throw new MissingCompressionMetadataException("Compression metadata is empty for: " + file);
 		} else {
 			for(int i=this.compressionHistory.size()-1;i>=0;i--) {
 				System.out.println("decompression itr = "+(i+1));
