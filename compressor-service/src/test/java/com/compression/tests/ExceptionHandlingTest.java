@@ -1,9 +1,11 @@
 package com.compression.tests;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
@@ -25,6 +27,28 @@ class ExceptionHandlingTest {
 
     @TempDir
     Path tempDirectory;
+
+    @Test
+    void rejectsNullCompressionArgumentsAtMethodEntry() {
+        CompressionService compressionService = new CompressionService();
+        ArrayList<ByteArrayWrapper> dictionary = new ArrayList<>();
+
+        NullPointerException arrayForRemoval = assertThrows(NullPointerException.class,
+                () -> compressionService.removeUnusedBytes(null, dictionary));
+        assertEquals("prmv_byteArr must not be null", arrayForRemoval.getMessage());
+
+        NullPointerException listForRemoval = assertThrows(NullPointerException.class,
+                () -> compressionService.removeUnusedBytes(new byte[] {1}, null));
+        assertEquals("sortedBytes must not be null", listForRemoval.getMessage());
+
+        NullPointerException arrayForCompression = assertThrows(NullPointerException.class,
+                () -> compressionService.startCompression(null, dictionary));
+        assertEquals("prmv_byteArr must not be null", arrayForCompression.getMessage());
+
+        NullPointerException listForCompression = assertThrows(NullPointerException.class,
+                () -> compressionService.startCompression(new byte[] {1}, null));
+        assertEquals("sortedBytes must not be null", listForCompression.getMessage());
+    }
 
     @Test
     void rejectsNegativeVarInteger() {
