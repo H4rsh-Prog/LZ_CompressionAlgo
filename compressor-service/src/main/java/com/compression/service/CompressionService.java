@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import com.compression.exception.ByteLengthOverflowException;
@@ -20,6 +22,7 @@ import lombok.Setter;
 
 @Service
 public class CompressionService {
+	private static final Logger logger = LoggerFactory.getLogger(CompressionService.class);
 
 	final byte MARKER = (byte) 0x7F;
 	final byte ESCAPE = (byte) 0x7E;
@@ -36,7 +39,7 @@ public class CompressionService {
 		ByteBuffer byteArr = ByteBuffer.wrap(prmv_byteArr);
 		while(byteArr.remaining()>0) {
 			int indx = byteArr.position();
-			if(verbose) System.out.println("COMPRESSING BYTES ["+indx+"/"+byteArr.remaining()+"]");
+			logger.debug("Compressing bytes [{}/{}]", indx, byteArr.remaining());
 			for(int i=0;i<sortedBytes.size();i++) {
 				byte[] query = sortedBytes.get(i).getData();
 				int queryByteSize = Math.min(query.length, byteArr.remaining());
@@ -67,19 +70,17 @@ public class CompressionService {
 		this.sortedBytes=sortedBytes;
 		int dictionarySize = sortedBytes.size();
 		ByteBuffer byteArr = ByteBuffer.wrap(prmv_byteArr);
-		if(verbose) System.out.println("``````````````````````````COMPRESSION FUNCTION - START");
-		if(verbose) System.out.println("STARTING WITH STRING LENGTH : "+byteArr.limit());
+		logger.debug("Compression started");
+		logger.debug("Starting with string length: {}", byteArr.limit());
 		while(byteArr.remaining()>0) {
 			int indx = byteArr.position();
-			if(verbose) System.out.println("COMPRESSING BYTES ["+indx+"/"+byteArr.remaining()+"]");
+			logger.debug("Compressing bytes [{}/{}]", indx, byteArr.remaining());
 			boolean matched = false;
 			for(int i=0;i<dictionarySize;i++) {
 				byte[] query = sortedBytes.get(i).getData();
 				int queryByteSize = Math.min(query.length, byteArr.remaining());
 				byte[] searchField = new byte[queryByteSize];
-//				if(verbose) System.out.println("qeuryByteSize = ["+queryByteSize+"] ; query.length = ["+query.length+"] ; byteArr.remaining() = ["+byteArr.remaining()+"] ; Indx = ["+indx+"]");
 				byteArr.get(indx, searchField);
-//				if(verbose) System.out.println(ByteArrayWrapper.toString(searchField)+"\n"+ByteArrayWrapper.toString(query));
 				if(Arrays.equals(query, searchField)) {
 					byteArr = compressBytes(byteArr.array(), indx, i, new StringBuffer("WORKING ON BYTE INDEX ["+indx+"] WITH QUERY "+ByteArrayWrapper.toString(query)+" "));
 					this.indiceList.add(indx);
@@ -90,8 +91,8 @@ public class CompressionService {
 			}
 			if(!matched) byteArr.position(indx+1);
 		}
-		if(verbose) System.out.println("STRING COMPRESSESD TO LENGTH : "+byteArr.limit());
-		if(verbose) System.out.println("``````````````````````````COMPRESSION FUNCTION - END");
+		logger.debug("String compressed to length: {}", byteArr.limit());
+		logger.debug("Compression finished");
 		return byteArr.array();
 	}
 	private ByteBuffer compressBytes(byte[] originalBytes, int placeholderIndx, int dictionaryIndx, StringBuffer padding) {
@@ -104,7 +105,12 @@ public class CompressionService {
 		newBytes.put(0, leftArr);
 		newBytes.put(placeholderIndx, midArr);
 		newBytes.put(placeholderIndx+midArr.length, rightArr);
-		if(verbose) System.out.println(padding.toString()+"CRUNCHED UP ["+querySize+"] BYTES INTO ["+midArr.length+"] BYTES ; UPDATED DIGEST SIZE = ["+newBytes.limit()+"] ; PREVIOUS BYTE STRING : "+ByteArrayWrapper.toString(Arrays.copyOfRange(originalBytes, placeholderIndx, placeholderIndx+querySize))+" ; COMPRESSED BYTE STRING : "+ByteArrayWrapper.toString(midArr));
+		if(logger.isDebugEnabled()) {
+			logger.debug("{}Crunched up [{}] bytes into [{}] bytes; updated digest size = [{}]; previous byte string: {}; compressed byte string: {}",
+					padding, querySize, midArr.length, newBytes.limit(),
+					ByteArrayWrapper.toString(Arrays.copyOfRange(originalBytes, placeholderIndx, placeholderIndx+querySize)),
+					ByteArrayWrapper.toString(midArr));
+		}
 		return newBytes;
 	}
 	private ByteBuffer createCompressedbytes(ByteArrayWrapper parsedBytes) {
@@ -119,10 +125,10 @@ public class CompressionService {
 	}
 	public byte[] startDecompression(byte[] prmv_byteArr) {
 		ByteBuffer byteArr = ByteBuffer.wrap(prmv_byteArr);
-		if(verbose) System.out.println("``````````````````````````DECOMPRESSION FUNCTION - START");
-		if(verbose) System.out.println("STARTING WITH STRING LENGTH : "+byteArr.limit());
+		logger.debug("Decompression started");
+		logger.debug("Starting with string length: {}", byteArr.limit());
 		byte[] midArr;
-		System.out.println(this.indiceList);
+		logger.debug("Compressed indices: {}", this.indiceList);
 		for(int i=this.indiceList.size()-1;i>=0;i--) {
 			midArr = new byte[1];
 			int placementIndx = this.indiceList.get(i);
@@ -131,11 +137,12 @@ public class CompressionService {
 			midArr = new byte[byteLength];
 			byteArr.get(this.indiceList.get(i)+1, midArr);
 			int dictionaryIndx = byteArrToInt(new ByteArrayWrapper(midArr));
-			System.out.println("DECOMPRESSION ON BYTE INDEX ["+this.indiceList.get(i)+"] WITH QUERY "+ByteArrayWrapper.toString(midArr)+" AT DICT-INDEX ["+dictionaryIndx+"]");
+			logger.debug("Decompression at byte index [{}] with query {} at dictionary index [{}]",
+					this.indiceList.get(i), ByteArrayWrapper.toString(midArr), dictionaryIndx);
 			byteArr = decompressBytes(byteArr.array(), placementIndx, dictionaryIndx, new StringBuffer("DECOMPRESSION ON BYTE INDEX ["+this.indiceList.get(i)+"] WITH QUERY "+ByteArrayWrapper.toString(midArr)+" "));
 		}
-		if(verbose) System.out.println("STRING DECOMPRESSESD TO LENGTH : "+byteArr.limit());
-		if(verbose) System.out.println("``````````````````````````DECOMPRESSION FUNCTION");
+		logger.debug("String decompressed to length: {}", byteArr.limit());
+		logger.debug("Decompression finished");
 		return byteArr.array();
 	}
 	private ByteBuffer decompressBytes(byte[] compressedBytes, int placementIndx, int dictionaryIndx, StringBuffer padding) {
@@ -150,7 +157,12 @@ public class CompressionService {
 		newBytes.put(0, leftArr);
 		newBytes.put(placementIndx, midArr);
 		newBytes.put(placementIndx+midArr.length, rightArr);
-		if(verbose) System.out.println(padding.toString()+"CRUNCHED UP ["+(compressedByteLength+1)+"] BYTES INTO ["+midArr.length+"] BYTES ; UPDATED DIGEST SIZE = ["+newBytes.limit()+"] ; PREVIOUS BYTE STRING : "+ByteArrayWrapper.toString(Arrays.copyOfRange(compressedBytes, placementIndx, placementIndx+compressedByteLength+1))+" ; COMPRESSED BYTE STRING : "+ByteArrayWrapper.toString(midArr));
+		if(logger.isDebugEnabled()) {
+			logger.debug("{}Expanded [{}] bytes into [{}] bytes; updated digest size = [{}]; previous byte string: {}; decompressed byte string: {}",
+					padding, compressedByteLength+1, midArr.length, newBytes.limit(),
+					ByteArrayWrapper.toString(Arrays.copyOfRange(compressedBytes, placementIndx, placementIndx+compressedByteLength+1)),
+					ByteArrayWrapper.toString(midArr));
+		}
 		return newBytes;
 	}
 	
